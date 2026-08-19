@@ -1,0 +1,135 @@
+name: Playwright Tests
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+
+permissions:
+  contents: read
+
+# A newer push makes an in-flight test run pointless. The Pages deployment is
+# excluded from this — it has its own group below, because cancelling a
+# half-finished deployment leaves the published report in an unknown state.
+concurrency:
+  group: playwright-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    timeout-minutes: 60
+    runs-on: ubuntu-latest
+    outputs:
+      # Tells the `publish` job whether there is anything to deploy — without
+      # this it would fail with "artifact not found" whenever the run died
+      # before a report could be built.
+      report-built: ${{ steps.allure.outcome == 'success' }}
+    steps:
+    - uses: actions/checkout@v4
+    - uses: actions/setup-node@v4
+      with:
+        node-version: lts/*
+    - name: Install dependencies
+      run: npm ci
+    - name: Install Playwright Browsers
+      run: npx playwright install --with-deps chromium
+    - name: Run Playwright tests
+      run: npx playwright test
+      env:
+        # Optional: override the defaults in src/config/env.ts and
+        # src/data/accounts.ts. Unset secrets arrive as empty strings and fall
+        # back automatically.
+        BASE_URL: ${{ vars.BASE_URL }}
+        TEST_USERNAME: ${{ secrets.TEST_USERNAME }}
+        TEST_PASSWORD: ${{ secrets.TEST_PASSWORD }}
+
+    # Every step from here on is `!cancelled()` rather than `success()`: a
+    # failed run is exactly when the report matters most.
+
+    # The Allure CLI is a Java program. Ubuntu runners ship a JDK, but pinning
+    # one keeps the build from breaking the day that image changes.
+    - name: Set up Java for the Allure CLI
+      if: ${{ !cancelled() }}
+      uses: actions/setup-java@v4
+      with:
+        distribution: temurin
+        java-version: '17'
+
+    # Allure derives its Trend and Retries widgets from the previous run's
+    # history folder, so restoring it is what turns a series of one-off reports
+    # into a timeline. The exact key never hits — it carries this run's id — so
+    # `restore-keys` is what actually does the work, falling back to the newest
+    # cache on this branch and then to any branch.
+    - name: Restore Allure history
+      if: ${{ !cancelled() }}
+      uses: actions/cache/restore@v4
+      with:
+        path: allure-report/history
+        key: allure-history-${{ github.ref_name }}-${{ github.run_id }}
+        restore-keys: |
+          allure-history-${{ github.ref_name }}-
+          allure-history-
+
+    - name: Generate the Allure report
+      id: allure
+      if: ${{ !cancelled() }}
+      run: npm run allure:generate
+
+    - name: Save Allure history
+      if: ${{ !cancelled() && steps.allure.outcome == 'success' }}
+      uses: actions/cache/save@v4
+      with:
+        path: allure-report/history
+        key: allure-history-${{ github.ref_name }}-${{ github.run_id }}
+
+    - name: Upload the Allure report
+      if: ${{ !cancelled() && steps.allure.outcome == 'success' }}
+      uses: actions/upload-artifact@v4
+      with:
+        name: allure-report
+        path: allure-report/
+        retention-days: 30
+
+    # Kept alongside Allure because it is the only report that plays back the
+    # traces and videos captured on failure.
+    - name: Upload the Playwright report
+      if: ${{ !cancelled() }}
+      uses: actions/upload-artifact@v4
+      with:
+        name: playwright-report
+        path: playwright-report/
+        retention-days: 30
+
+    - name: Stage the Allure report for Pages
+      if: ${{ !cancelled() && steps.allure.outcome == 'success' && github.event_name == 'push' }}
+      uses: actions/upload-pages-artifact@v3
+      with:
+        path: allure-report/
+
+  # Publishes the report at https://<owner>.github.io/<repo>/.
+  #
+  # Requires Pages to be switched on once, under
+  # Settings → Pages → Build and deployment → Source: "GitHub Actions".
+  # Until then this job fails while `test` above still passes, so the suite
+  # itself is never blocked by it.
+  #
+  # Pull requests are skipped on purpose: a fork cannot write to Pages, and
+  # overwriting the published report with a proposed change would be wrong even
+  # if it could.
+  publish:
+    needs: test
+    if: ${{ !cancelled() && github.event_name == 'push' && needs.test.outputs.report-built == 'true' }}
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    concurrency:
+      group: github-pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+    - name: Deploy to GitHub Pages
+      id: deploy
+      uses: actions/deploy-pages@v4

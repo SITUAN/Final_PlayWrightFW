@@ -1,0 +1,17 @@
+
+# Playwright
+node_modules/
+/test-results/
+/playwright-report/
+/blob-report/
+/playwright/.cache/
+/playwright/.auth/
+
+# Allure — raw results are per-run, and the report is regenerated from them.
+# Keep allure-report/history/ out too: CI restores it from the previous build.
+/allure-results/
+/allure-report/
+
+# Local environment overrides (keep .env.example committed)
+.env
+.env.local

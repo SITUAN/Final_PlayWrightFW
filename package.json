@@ -1,0 +1,29 @@
+{
+  "name": "final_playwrightfw",
+  "version": "1.0.0",
+  "description": "Playwright UI automation for the ShopVN demo app (POM + API-driven test data)",
+  "main": "index.js",
+  "scripts": {
+    "test": "playwright test",
+    "test:login": "playwright test tests/auth/login.spec.ts",
+    "test:headed": "playwright test --headed",
+    "test:debug": "playwright test --debug",
+    "test:ui": "playwright test --ui",
+    "report": "node scripts/show-report.js",
+    "report:stop": "node scripts/stop-report.js",
+    "report:allure": "node scripts/allure-report.js",
+    "allure:generate": "node scripts/allure-report.js --generate-only",
+    "allure:open": "node scripts/allure-open.js",
+    "install:browsers": "playwright install --with-deps chromium"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "devDependencies": {
+    "@playwright/test": "^1.62.1",
+    "@types/node": "^26.2.0",
+    "allure-commandline": "^2.43.0",
+    "allure-playwright": "^3.10.2"
+  }
+}
